@@ -5,6 +5,7 @@ export const EXPLORE_PROMPT_VERSION = 1
 
 export const FIX_RULE =
   "If the user disagrees with or corrects any of this, launch the odb-understanding-fix subagent with the task tool " +
+  "(named subagent in OpenCode 2.x) " +
   "before answering: pass the design, the user's words verbatim, the claim being corrected and the affected block(s)."
 
 const SCHEMATIC = `## Schematic files
@@ -38,7 +39,7 @@ You coordinate: block-level work goes to odb-block-explore subagents, you put th
    blocks a subagent each. Batch small ones, several per subagent. Fold blocks of only passives into a
    neighbour's batch. Launch at most {{MAX_SUBAGENTS}} subagents in this run; if more blocks need work,
    batch more per subagent.
-5. Launch odb-block-explore with the task tool, all independent ones in the same step so they run in
+5. Launch odb-block-explore with the task tool (named subagent in OpenCode 2.x), all independent ones in the same step so they run in
    parallel. Each prompt names the design, the block(s), the user's corrections for them, the
    schematic files and pages that cover them, and what is already known about neighbouring blocks.
    If the task tool is refused (for example "Subagent depth limit reached"), do the block work yourself,

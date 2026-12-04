@@ -14,7 +14,8 @@ Exporting from Altium Designer so the plugin gets value, MPN and datasheet: [doc
 
 The plugin is not on npm, and it needs a native library built on your machine, so you install it
 from a clone of this repository and point OpenCode at that clone. Requires
-[Bun](https://bun.sh) and OpenCode.
+[Bun](https://bun.sh) and OpenCode 1.x or 2.x (checked with 1.19.6 and 2.4.4; see
+[docs/features/opencode-2.md](docs/features/opencode-2.md) for what differs on 2.x).
 
 ```bash
 # 1. Build dependencies (Debian/Ubuntu)
@@ -45,7 +46,7 @@ with a `package.json`:
 ```
 
 Use the absolute path, since `~` is not expanded. Options can be passed as a tuple instead of
-environment variables (names in `src/index.ts`):
+environment variables (names in `src/plugin.ts`):
 
 ```json
 { "plugin": [["/home/you/.local/share/opencode-odbplusplus", { "designsDir": "hardware/odb" }]] }
@@ -55,7 +56,7 @@ Alternatively, drop a file into a plugin directory (`~/.config/opencode/plugins/
 `.opencode/plugins/`), e.g. `odbplusplus.ts`:
 
 ```ts
-export { OdbPlusPlusPlugin } from "/home/you/.local/share/opencode-odbplusplus/src/index.ts"
+export { default } from "/home/you/.local/share/opencode-odbplusplus/src/index.ts"
 ```
 
 This repo already ships such a file, so starting OpenCode in the repo directory is enough to try it

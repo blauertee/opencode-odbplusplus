@@ -6,7 +6,7 @@
 // reused on every question, plus notes on disk (src/part/notes.ts) that seed a
 // new session in another chat. Calls on the same part run one after another.
 
-import type { PluginInput } from "@opencode-ai/plugin"
+import type { ModelRef, Sessions } from "../host.ts"
 import type { BoardComponent, BoardIndex } from "../board.ts"
 import { componentSummary } from "../format.ts"
 import { outline, splitPages } from "../datasheet.ts"
@@ -19,7 +19,7 @@ export const PART_AGENT = "odb-part"
 export const PART_TOOLS = ["odb_part_context", "odb_part_datasheet", "odb_part_answer"] as const
 
 export interface PartOptions {
-  client: PluginInput["client"]
+  sessions: Sessions
   notes?: PartNotesStore
   /** Datasheet text for a URL (src/datasheet.ts, replaceable in tests). */
   datasheetText: (url: string) => Promise<string>
@@ -147,11 +147,9 @@ export class PartService {
     let sessionID = await this.reusable(notes, root)
     const fresh = !sessionID
     if (!sessionID) {
-      const created = await this.opts.client.session.create({
-        body: { parentID: root, title: `Part ${mpn ?? c.refDes}: datasheet questions` },
-      })
-      sessionID = created.data?.id
-      if (!sessionID) return `Could not start the odb-part agent: ${JSON.stringify(created.error ?? "no session id")}`
+      const created = await this.opts.sessions.create({ parentID: root, title: `Part ${mpn ?? c.refDes}: datasheet questions`, agent: PART_AGENT, model: await this.callerModel(ctx) })
+      sessionID = created.id
+      if (!sessionID) return `Could not start the odb-part agent: ${created.error ?? "no session id"}`
     }
     notes.sessions[root] = { id: sessionID, at: new Date().toISOString() }
     this.notes.write(notes)
@@ -164,14 +162,8 @@ export class PartService {
 
     try {
       const text = fresh ? seedMessage(board, c, req.design.stem, question, ds.status, notes) : followUp(board, c, req.design.stem, question, ds.status)
-      const model = this.opts.model ? undefined : await this.callerModel(ctx)
-      const prompt = this.opts.client.session
-        .prompt({
-          path: { id: sessionID },
-          body: { agent: PART_AGENT, ...(model ? { model } : {}), parts: [{ type: "text", text }] },
-        })
-        .then((r) => (r.error ? { error: `prompt failed: ${JSON.stringify(r.error)}` } : { text: lastText(r.data?.parts) }))
-        .catch((e: Error) => ({ error: `prompt failed: ${e.message}` }))
+      const model = await this.callerModel(ctx)
+      const prompt = this.opts.sessions.prompt({ sessionID, agent: PART_AGENT, model, text })
 
       let timer: ReturnType<typeof setTimeout> | undefined
       const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), this.opts.timeoutMs)))
@@ -185,7 +177,7 @@ export class PartService {
         const grace = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), this.opts.graceMs ?? 15_000))
         stop = (await Promise.race([prompt, grace])) === "late"
       }
-      if (stop) await this.opts.client.session.abort({ path: { id: sessionID } }).catch(() => undefined)
+      if (stop) await this.opts.sessions.abort(sessionID)
 
       if (run.answer) {
         notes.answers.push(run.answer)
@@ -293,8 +285,7 @@ export class PartService {
   private async rootSession(sessionID: string): Promise<string> {
     let id = sessionID
     for (let i = 0; i < 8; i++) {
-      const r = await this.opts.client.session.get({ path: { id } }).catch(() => undefined)
-      const parent = (r?.data as { parentID?: string } | undefined)?.parentID
+      const parent = await this.opts.sessions.parent(id)
       if (!parent) return id
       id = parent
     }
@@ -305,32 +296,20 @@ export class PartService {
   private async reusable(notes: PartNotes, root: string): Promise<string | undefined> {
     const entry = notes.sessions[root]
     if (!entry) return undefined
-    const r = await this.opts.client.session.messages({ path: { id: entry.id } }).catch(() => undefined)
-    if (!r || r.error || !Array.isArray(r.data)) return undefined
-    const last = (r.data as { info: { role: string; tokens?: { input: number; cache?: { read: number } } } }[])
-      .map((m) => m.info)
-      .reverse()
-      .find((i) => i.role === "assistant" && i.tokens)
-    const used = last?.tokens ? last.tokens.input + (last.tokens.cache?.read ?? 0) : 0
+    const used = await this.opts.sessions.contextTokens(entry.id)
+    if (used === undefined) return undefined
     return used > this.opts.contextBudget ? undefined : entry.id
   }
 
   /** Model of the message that called the tool, so the agent runs on the caller's model unless partModel is set. */
-  private async callerModel(ctx: AskRequest["ctx"]): Promise<{ providerID: string; modelID: string } | undefined> {
-    if (!ctx.messageID) return undefined
-    const r = await this.opts.client.session.message({ path: { id: ctx.sessionID, messageID: ctx.messageID } }).catch(() => undefined)
-    const info = (r?.data as { info?: { role: string; providerID?: string; modelID?: string } } | undefined)?.info
-    return info?.role === "assistant" && info.providerID && info.modelID ? { providerID: info.providerID, modelID: info.modelID } : undefined
+  private async callerModel(ctx: AskRequest["ctx"]): Promise<ModelRef | undefined> {
+    if (this.opts.model || !ctx.messageID) return undefined
+    return this.opts.sessions.messageModel(ctx.sessionID, ctx.messageID)
   }
 }
 
 function failed(notes: PartNotes, url: string, reason: string) {
   notes.failedUrls = [...notes.failedUrls.filter((f) => f.url !== url), { url, reason, at: new Date().toISOString() }].slice(-10)
-}
-
-function lastText(parts: unknown): string | undefined {
-  if (!Array.isArray(parts)) return undefined
-  return [...(parts as { type: string; text?: string }[])].reverse().find((p) => p.type === "text")?.text
 }
 
 function partLine(board: BoardIndex, c: BoardComponent, stem: string): string {

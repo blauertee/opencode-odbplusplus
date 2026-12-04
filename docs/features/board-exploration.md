@@ -6,7 +6,7 @@ do, the result is saved for later sessions and other agents, and the user can co
 agents never overwrite.
 
 Code: `src/explore/` (agents, prompts, schema, corrections file, schematic discovery, cache, validation,
-rendering), tools in `src/tools.ts`, registration in `src/index.ts`.
+rendering), tools in `src/tools.ts`, registration in `src/plugin.ts` (OpenCode 1.x) and `src/v2.ts` (2.x).
 Tests: `test/explore.test.ts`, plus one case per test board in `test/integration.test.ts`.
 
 ## The agents
