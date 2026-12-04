@@ -8,7 +8,7 @@ session that already has the datasheet pages and earlier answers, and what it le
 for later chats.
 
 Code: `src/part/` (agent, notes, prompt), page helpers in `src/datasheet.ts`, tools in `src/tools.ts`,
-registration in `src/index.ts`. Tests: `test/part.test.ts`.
+registration in `src/plugin.ts` (OpenCode 1.x) and `src/v2.ts` (2.x). Tests: `test/part.test.ts`.
 
 ## Why a tool and not the task tool
 

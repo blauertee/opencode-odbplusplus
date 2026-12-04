@@ -2,7 +2,7 @@
 // schemas are also the argument schemas of the submit tools, so the model's
 // tool call is shape-checked before the validator sees it.
 
-import { tool } from "@opencode-ai/plugin"
+import { tool } from "../tool.ts"
 
 const z = tool.schema
 

@@ -14,7 +14,8 @@ Exporting from Altium Designer so the plugin gets value, MPN and datasheet: [doc
 
 The plugin is not on npm, and it needs a native library built on your machine, so you install it
 from a clone of this repository and point OpenCode at that clone. Requires
-[Bun](https://bun.sh) and OpenCode.
+[Bun](https://bun.sh) and OpenCode 1.x or 2.x (checked with 1.19.6 and 2.4.4; see
+[docs/features/opencode-2.md](docs/features/opencode-2.md) for what differs on 2.x).
 
 ```bash
 # 1. Build dependencies (Debian/Ubuntu)
@@ -25,8 +26,8 @@ sudo apt install git cmake ninja-build g++ libprotobuf-dev protobuf-compiler \
 git clone https://github.com/blauertee/opencode-odbplusplus ~/.local/share/opencode-odbplusplus
 cd ~/.local/share/opencode-odbplusplus
 
-# 3. Install the plugin's dependencies
-bun install
+# 3. Install the plugin's dependencies (--production skips the OpenCode SDKs, only used for type checks)
+bun install --production
 
 # 4. Build OdbDesign + the C interface -> native/lib/libodbpp.so
 #    (clones OdbDesign and Crow into native/vendor/ on first run)
@@ -44,18 +45,33 @@ with a `package.json`:
 }
 ```
 
+On OpenCode 2.x the native key is `plugins` (2.x still reads `plugin` and converts it):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/home/you/.local/share/opencode-odbplusplus"]
+}
+```
+
 Use the absolute path, since `~` is not expanded. Options can be passed as a tuple instead of
-environment variables (names in `src/index.ts`):
+environment variables (names in `src/plugin.ts`):
 
 ```json
 { "plugin": [["/home/you/.local/share/opencode-odbplusplus", { "designsDir": "hardware/odb" }]] }
+```
+
+or on 2.x:
+
+```json
+{ "plugins": [{ "package": "/home/you/.local/share/opencode-odbplusplus", "options": { "designsDir": "hardware/odb" } }] }
 ```
 
 Alternatively, drop a file into a plugin directory (`~/.config/opencode/plugins/` or a project's
 `.opencode/plugins/`), e.g. `odbplusplus.ts`:
 
 ```ts
-export { OdbPlusPlusPlugin } from "/home/you/.local/share/opencode-odbplusplus/src/index.ts"
+export { default } from "/home/you/.local/share/opencode-odbplusplus/src/index.ts"
 ```
 
 This repo already ships such a file, so starting OpenCode in the repo directory is enough to try it

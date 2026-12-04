@@ -1,4 +1,4 @@
-import { tool, type ToolContext } from "@opencode-ai/plugin"
+import { tool, type ToolContext } from "./tool.ts"
 import { naturalCompare, toRegex, type BoardIndex } from "./board.ts"
 import { datasheetText, extractSection, outline, pageRange, searchPages } from "./datasheet.ts"
 import {

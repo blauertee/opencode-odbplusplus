@@ -1,3 +1,4 @@
+import { v1Sessions } from "../src/host.ts"
 import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -83,7 +84,7 @@ function setup(name: string, script: Script, opts: { budget?: number; notesDir?:
     },
   }
   const notes = new PartNotesStore(opts.notesDir ?? join(dir, "parts"))
-  const part = new PartService({ client: client as never, notes, datasheetText, web: true, timeoutMs: 5000, contextBudget: opts.budget ?? 60_000, graceMs: 200 })
+  const part = new PartService({ sessions: v1Sessions(client as never), notes, datasheetText, web: true, timeoutMs: 5000, contextBudget: opts.budget ?? 60_000, graceMs: 200 })
   const tools = createTools(store, undefined, undefined, part) as Record<string, { execute: (a: unknown, c: unknown) => Promise<unknown> }>
   call = async (tool, args, sessionID, agent = PART_AGENT) =>
     String(await tools[tool].execute(args, { sessionID, messageID: "msg", agent, abort: new AbortController().signal, metadata: () => {} }))

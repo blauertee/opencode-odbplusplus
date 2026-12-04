@@ -1,7 +1,7 @@
 // Input and output of the property-mapping agent (docs/features/auto-repair-attribute-mapping.md). The output schema is also the argument schema of odb_mapping_submit, so
 // the model's tool call is checked against it before the validator sees it.
 
-import { tool } from "@opencode-ai/plugin"
+import { tool } from "../tool.ts"
 import { PROPERTY_FIELDS, type PropertyField } from "../aliases.ts"
 
 const z = tool.schema

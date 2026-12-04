@@ -3,7 +3,7 @@
 // profile, may drill down with read-only tools and answers by calling
 // odb_mapping_submit; that tool validates the proposal and hands it back here.
 
-import type { PluginInput } from "@opencode-ai/plugin"
+import type { Sessions } from "../host.ts"
 import type { BoardIndex } from "../board.ts"
 import { MAPPER_SYSTEM_PROMPT } from "./prompt.ts"
 import type { MappingInput, MappingOutput } from "./schema.ts"
@@ -71,40 +71,28 @@ export class OpencodeAgentRunner implements AgentRunner {
   private readonly runs = new Map<string, RunState>()
 
   constructor(
-    private readonly client: PluginInput["client"],
+    private readonly sessions: Sessions,
     private readonly opts: { timeoutMs: number },
   ) {}
 
   async run(req: AgentRequest): Promise<AgentResult> {
-    const created = await this.client.session.create({
-      body: { parentID: req.parentID, title: `ODB++ mapping: ${req.input.design.name}` },
-    })
-    const sessionID = created.data?.id
-    if (!sessionID) return { submits: 0, error: `could not create a session: ${JSON.stringify(created.error ?? "no id")}` }
+    const created = await this.sessions.create({ parentID: req.parentID, title: `ODB++ mapping: ${req.input.design.name}`, agent: AGENT_NAME })
+    const sessionID = created.id
+    if (!sessionID) return { submits: 0, error: `could not create a session: ${created.error ?? "no id"}` }
 
     let finish!: () => void
     const finished = new Promise<void>((resolve) => (finish = resolve))
     const state: RunState = { req, submits: 0, finish }
     this.runs.set(sessionID, state)
 
-    const prompt = this.client.session
+    // The model comes from the agent config (mappingModel or small_model, see src/index.ts).
+    const prompt = this.sessions
       .prompt({
-        path: { id: sessionID },
-        body: {
-          // The model comes from the agent config (mappingModel or small_model, see src/index.ts).
-          agent: AGENT_NAME,
-          parts: [
-            {
-              type: "text",
-              text:
-                `Design profile below. Pass design "${req.input.design.name}" to odb_component and odb_net.\n\n` +
-                JSON.stringify(req.input),
-            },
-          ],
-        },
+        sessionID,
+        agent: AGENT_NAME,
+        text: `Design profile below. Pass design "${req.input.design.name}" to odb_component and odb_net.\n\n` + JSON.stringify(req.input),
       })
-      .then((r) => (r.error ? `prompt failed: ${JSON.stringify(r.error)}` : undefined))
-      .catch((e: Error) => `prompt failed: ${e.message}`)
+      .then((r) => r.error)
 
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<string>((resolve) => (timer = setTimeout(() => resolve("timeout"), this.opts.timeoutMs)))
@@ -112,7 +100,7 @@ export class OpencodeAgentRunner implements AgentRunner {
     clearTimeout(timer)
     if (outcome === "timeout" || state.last) {
       // Stop the agent once we have what we need, or when it ran too long.
-      await this.client.session.abort({ path: { id: sessionID } }).catch(() => undefined)
+      await this.sessions.abort(sessionID)
     }
     this.runs.delete(sessionID)
 

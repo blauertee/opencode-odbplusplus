@@ -1,3 +1,4 @@
+import { v1Sessions } from "../src/host.ts"
 import { afterAll, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -240,7 +241,7 @@ describe.skipIf(!built)("health and repair on the test boards", () => {
 
 describe("plugin wiring", () => {
   test("registers the agent and hides its tools from other agents", async () => {
-    const { OdbPlusPlusPlugin } = await import("../src/index.ts")
+    const { OdbPlusPlusPlugin } = await import("../src/plugin.ts")
     const hooks = await OdbPlusPlusPlugin({ client: {}, directory: tmp } as never, { designsDir: tmp, mappingDir: join(tmp, "wiring") })
     const config: Record<string, any> = { small_model: "anthropic/small", tools: { bash: true } }
     await hooks.config!(config as never)
@@ -270,7 +271,7 @@ describe("plugin wiring", () => {
         abort: async () => (calls.push("abort"), { data: true }),
       },
     }
-    runner = new OpencodeAgentRunner(client as never, { timeoutMs: 5000 })
+    runner = new OpencodeAgentRunner(v1Sessions(client as never), { timeoutMs: 5000 })
     const input = { design: { name: "fixture" } } as never
     const res = await runner.run({ board, input, parentID: "ses_parent", validate: (o) => validateOutput(board, o) })
     expect(calls).toEqual(["create ses_parent", "prompt odb-mapper", "Accepted 1 rules, rejected 1.", "Accepted 1 rules, rejected 0.", "abort"])
