@@ -26,8 +26,8 @@ sudo apt install git cmake ninja-build g++ libprotobuf-dev protobuf-compiler \
 git clone https://github.com/blauertee/opencode-odbplusplus ~/.local/share/opencode-odbplusplus
 cd ~/.local/share/opencode-odbplusplus
 
-# 3. Install the plugin's dependencies
-bun install
+# 3. Install the plugin's dependencies (--production skips the OpenCode SDKs, only used for type checks)
+bun install --production
 
 # 4. Build OdbDesign + the C interface -> native/lib/libodbpp.so
 #    (clones OdbDesign and Crow into native/vendor/ on first run)
@@ -45,11 +45,26 @@ with a `package.json`:
 }
 ```
 
+On OpenCode 2.x the native key is `plugins` (2.x still reads `plugin` and converts it):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/home/you/.local/share/opencode-odbplusplus"]
+}
+```
+
 Use the absolute path, since `~` is not expanded. Options can be passed as a tuple instead of
 environment variables (names in `src/plugin.ts`):
 
 ```json
 { "plugin": [["/home/you/.local/share/opencode-odbplusplus", { "designsDir": "hardware/odb" }]] }
+```
+
+or on 2.x:
+
+```json
+{ "plugins": [{ "package": "/home/you/.local/share/opencode-odbplusplus", "options": { "designsDir": "hardware/odb" } }] }
 ```
 
 Alternatively, drop a file into a plugin directory (`~/.config/opencode/plugins/` or a project's

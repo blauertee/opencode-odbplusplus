@@ -7,7 +7,8 @@
 // (bash -> shell, task -> subagent), so the 1.x permission maps are
 // translated here rather than written twice.
 
-import { tool } from "@opencode-ai/plugin"
+import type { Plugin } from "@opencode/plugin"
+import { tool } from "./tool.ts"
 import { AGENT_NAME, AGENT_TOOLS, agentConfig } from "./mapping/agent.ts"
 import { exploreAgentConfigs, WRITE_TOOLS } from "./explore/agents.ts"
 import { PART_AGENT, PART_TOOLS, partAgentConfig } from "./part/agent.ts"
@@ -156,8 +157,8 @@ export function toV2Tool(name: string, def: V1Tool) {
 }
 
 /**
- * The parts of the 2.x plugin context (`Plugin.Context` from `@opencode/plugin`, checked against 2.4.4)
- * the plugin uses. Declared here so installing the plugin does not pull in the 2.x SDK.
+ * The parts of the 2.x plugin context the plugin uses. `@opencode/plugin` is only a dev dependency (for
+ * types), so this is declared here and checked against the real `Plugin.Context` below.
  */
 export interface V2Context {
   location: { directory: string }
@@ -176,4 +177,5 @@ export const setup = async (ctx: V2Context) => {
   await ctx.agent.transform((editor) => applyAgents(editor, p))
 }
 
-
+/** Compile-time check: the real 2.x context fits what setup expects (fails `tsc` if the 2.x API drifts). */
+export const definition: { id: string; setup: (ctx: Plugin.Context) => Promise<void> } = { id: "opencode-odbplusplus", setup }

@@ -19,6 +19,12 @@ by entry point. `src/index.ts` therefore exports one object with both keys; each
 | Agents | `config.agent` + `permission` maps | `Agent.Info` edits with rulesets (`{ action, resource, effect }`), translated from the same 1.x maps (`toRules`) |
 | Sessions for odb-mapper / odb-part | SDK client (`session.create/prompt/abort/get/messages/message`) | `ctx.session` (`create` with agent and model, `prompt` + `wait`, `interrupt`, `get`, `context`) |
 
+`package.json` maps both `.` and `./server` to `src/index.ts`. The plugin needs no OpenCode package at
+run time: tool definitions use zod directly (`src/tool.ts`, the shape of 1.x's `tool()`), and
+`@opencode-ai/plugin` and `@opencode/plugin` are optional peers, installed as dev dependencies for types
+only. `tsc` checks the 2.x setup against the real `Plugin.Context` (`definition` in `src/v2.ts`), so a
+2.x API change shows up as a type error when the dev dependency is bumped.
+
 `src/host.ts` holds the session interface both use (`Sessions`), with `v1Sessions` and `v2Sessions`.
 The services, tools and agent definitions are shared (`createPlugin` in `src/plugin.ts`).
 

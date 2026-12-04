@@ -6,7 +6,8 @@
   "type": "module",
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./server": "./src/index.ts"
   },
   "files": [
     "src",
@@ -22,9 +23,23 @@
     "testdata": "bash scripts/export-test-design.sh"
   },
   "dependencies": {
-    "@opencode-ai/plugin": "^1.18.34"
+    "zod": "4.1.8"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": ">=1.18.0 <2",
+    "@opencode/plugin": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": true
+    },
+    "@opencode/plugin": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@opencode-ai/plugin": "^1.18.34",
+    "@opencode/plugin": "2.4.4",
     "@types/bun": "latest",
     "typescript": "^5.6.0"
   }
