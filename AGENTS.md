@@ -11,3 +11,5 @@
 - OpenCode 2.x: `npm i @opencode/cli` in another scratch dir, then `opencode debug agents` from a project
   that registers the clone. Set `OPENCODE_DISABLE_MODELS_FETCH=1` if models.dev is unreachable. The plugin
   must keep working on both majors (docs/features/opencode-2.md).
+- Standalone MCP server and CLI (docs/features/standalone.md): `bun src/cli.ts tools`, and
+  `test/standalone.test.ts` runs both as processes once native/lib is built.

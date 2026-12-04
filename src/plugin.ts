@@ -44,7 +44,7 @@ import { v1Sessions, type Sessions, type V1Client } from "./host.ts"
  *   partTimeoutMs                        max time for one odb_part_ask (300000)
  *   partContextTokens                    a part session bigger than this starts over from its notes (60000)
  */
-export function createPlugin(directory: string, options: Record<string, unknown>, sessions: Sessions) {
+export function createPlugin(directory: string, options: Record<string, unknown>, sessions?: Sessions) {
   const opt = (key: string, env?: string) => (options[key] as string | undefined) ?? (env ? process.env[env] : undefined)
   const num = (key: string, fallback: number) => Number(options[key] ?? fallback)
   const path = (p: string) => (isAbsolute(p) ? p : join(directory, p))
@@ -53,12 +53,14 @@ export function createPlugin(directory: string, options: Record<string, unknown>
   const mappingDir = opt("mappingDir", "ODB_MAPPING_DIR")
   const model = opt("mappingModel", "ODB_MAPPING_MODEL")
 
-  const agent = new OpencodeAgentRunner(sessions, { timeoutMs: num("mappingTimeoutMs", 180_000) })
+  // Without a host (the standalone MCP server and CLI, src/standalone.ts) no agent runs: cached and
+  // user mappings still apply, saved understanding is read-only and odb_part_ask is unavailable.
+  const agent = sessions ? new OpencodeAgentRunner(sessions, { timeoutMs: num("mappingTimeoutMs", 180_000) }) : undefined
   const mapping = new MappingService({
     cache: new MappingCache(undefined, mappingDir ? path(mappingDir) : undefined),
     designsDir,
     agent,
-    mode: opt("mappingAgent", "ODB_MAPPING_AGENT") === "off" ? "off" : "auto",
+    mode: !agent || opt("mappingAgent", "ODB_MAPPING_AGENT") === "off" ? "off" : "auto",
     waitMs: num("mappingWaitMs", 60_000),
     datasheetText: opt("mpnLookup", "ODB_MPN_LOOKUP") === "datasheet" ? datasheetText : undefined,
   })
@@ -79,7 +81,7 @@ export function createPlugin(directory: string, options: Record<string, unknown>
   const partModel = opt("partModel", "ODB_PART_MODEL")
   const partWeb = opt("partWeb", "ODB_PART_WEB") !== "off"
   const partDir = opt("partDir", "ODB_PART_DIR")
-  const part = new PartService({
+  const part = sessions && new PartService({
     sessions,
     notes: new PartNotesStore(partDir ? path(partDir) : undefined),
     datasheetText,
