@@ -9,8 +9,8 @@ import { applyMapping, readUserOverrides, type MappingCache, type OverlayEntry, 
 import { buildProfile } from "./profile.ts"
 import { PROMPT_VERSION } from "./prompt.ts"
 import { HEURISTIC_VERSION } from "./health.ts"
-import { SCHEMA_VERSION, type Field, type Target } from "./schema.ts"
-import { validateOutput } from "./validate.ts"
+import { SCHEMA_VERSION, type Field, type MappingInput, type MappingOutput, type Target } from "./schema.ts"
+import { validateOutput, type ValidationResult } from "./validate.ts"
 
 export interface DesignHandle {
   board: BoardIndex
@@ -85,9 +85,9 @@ export class MappingService {
     h.health = mappingHealth(h.board)
   }
 
-  private async doRepair(h: DesignHandle, parentID?: string) {
-    const { cache, agent } = this.opts
-    // The agent starts from conventions + user overrides, not from an overlay it is replacing.
+  /** The design profile an agent works from: conventions and user overrides applied, not the overlay being replaced. */
+  private baseProfile(h: DesignHandle) {
+    const { cache } = this.opts
     applyMapping(h.board, { conventions: cache.conventions(), user: h.user?.rules })
     const health = mappingHealth(h.board)
     const userOutput = h.user?.rules.length ? { rules: h.user.rules, unresolved: [], summary: "" } : undefined
@@ -96,15 +96,20 @@ export class MappingService {
       previous: cache.previous(h.stem, h.fingerprint)?.output,
       user: userOutput,
     })
+    return { input, health }
+  }
+
+  private validate(h: DesignHandle, output: Pick<MappingOutput, "rules">) {
+    return validateOutput(h.board, output, { userOverrides: h.user, datasheetText: this.opts.datasheetText })
+  }
+
+  private async doRepair(h: DesignHandle, parentID?: string) {
+    const { cache, agent } = this.opts
+    const { input, health } = this.baseProfile(h)
 
     let result
     try {
-      result = await agent!.run({
-        board: h.board,
-        input,
-        parentID,
-        validate: (output) => validateOutput(h.board, output, { userOverrides: h.user, datasheetText: this.opts.datasheetText }),
-      })
+      result = await agent!.run({ board: h.board, input, parentID, validate: (output) => this.validate(h, output) })
     } catch (e) {
       result = { submits: 0, error: (e as Error).message }
     }
@@ -116,6 +121,35 @@ export class MappingService {
       return
     }
     const v = result.validation
+    this.commit(h, health, result.output, v)
+    h.lastRun = `Mapping agent: ${v.accepted.length} rules accepted, ${v.rejected.length} rejected. ${result.output.summary}`
+  }
+
+  // ---- for an orchestrator's own subagent (standalone tools, skills/odbplusplus)
+
+  /** The profile odb-mapper would get. The design's current mapping stays applied. */
+  profile(h: DesignHandle): MappingInput {
+    const { input } = this.baseProfile(h)
+    this.apply(h)
+    return input
+  }
+
+  /** Validate a mapping from outside and store what is accepted, as an agent run would. */
+  async submitExternal(h: DesignHandle, output: MappingOutput): Promise<ValidationResult> {
+    const { health } = this.baseProfile(h)
+    let v: ValidationResult
+    try {
+      v = await this.validate(h, output)
+    } finally {
+      this.apply(h)
+    }
+    this.opts.cache.logRun(h.fingerprint, { input: "external", result: { output, validation: v } })
+    this.commit(h, health, output, v)
+    h.lastRun = `External mapping: ${v.accepted.length} rules accepted, ${v.rejected.length} rejected. ${output.summary}`
+    return v
+  }
+
+  private commit(h: DesignHandle, health: HealthReport, output: MappingOutput, v: ValidationResult) {
     const entry: OverlayEntry = {
       schemaVersion: SCHEMA_VERSION,
       heuristicVersion: HEURISTIC_VERSION,
@@ -123,7 +157,7 @@ export class MappingService {
       fingerprint: h.fingerprint,
       design: h.stem,
       createdAt: new Date().toISOString(),
-      output: { rules: v.accepted, unresolved: result.output.unresolved, summary: result.output.summary },
+      output: { rules: v.accepted, unresolved: output.unresolved, summary: output.summary },
       mpnStatus: v.mpnStatus,
       rejected: v.rejected.length,
       coverageBefore: slim(health.coverage),
@@ -131,9 +165,8 @@ export class MappingService {
     h.overlay = entry
     this.apply(h)
     entry.coverageAfter = slim(h.health.coverage)
-    cache.write(entry)
-    cache.promote(v.accepted)
-    h.lastRun = `Mapping agent: ${v.accepted.length} rules accepted, ${v.rejected.length} rejected. ${result.output.summary}`
+    this.opts.cache.write(entry)
+    this.opts.cache.promote(v.accepted)
   }
 }
 

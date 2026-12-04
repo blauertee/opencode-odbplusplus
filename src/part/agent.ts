@@ -19,7 +19,8 @@ export const PART_AGENT = "odb-part"
 export const PART_TOOLS = ["odb_part_context", "odb_part_datasheet", "odb_part_answer"] as const
 
 export interface PartOptions {
-  sessions: Sessions
+  /** Without sessions (standalone, src/standalone.ts) odb_part_ask is unavailable; `external` still serves the datasheet and notes. */
+  sessions?: Sessions
   notes?: PartNotesStore
   /** Datasheet text for a URL (src/datasheet.ts, replaceable in tests). */
   datasheetText: (url: string) => Promise<string>
@@ -129,7 +130,31 @@ export class PartService {
     }
   }
 
+  /**
+   * A run without an agent session, for an orchestrator's own subagent (standalone tools): the part's
+   * notes and datasheet, ready for setDatasheet and submitAnswer. Call `keep` to save an accepted answer.
+   */
+  async external(board: BoardIndex, c: BoardComponent, design: { stem: string; fingerprint: string }, question = ""): Promise<{ run: PartRun; status: string; keep(): void }> {
+    const notes = this.notes.read(partKey(board.mpn(c), design.fingerprint, c.refDes))
+    notes.mpn ??= board.mpn(c)
+    notes.manufacturer ??= board.manufacturer(c)
+    const ds = await this.loadDatasheet(board, c, notes)
+    this.notes.write(notes)
+    const run: PartRun = { board, component: c, design, question, notes, datasheet: ds.datasheet, finish: () => {} }
+    return {
+      run,
+      status: ds.status,
+      keep: () => {
+        if (!run.answer) return
+        notes.answers.push(run.answer)
+        this.notes.write(notes)
+      },
+    }
+  }
+
   private async askLocked(key: string, req: AskRequest): Promise<string> {
+    const sessions = this.opts.sessions
+    if (!sessions) return "The odb-part agent is not available in this setup (no OpenCode client)."
     const { board, component: c, question, ctx } = req
     const notes = this.notes.read(key)
     const mpn = board.mpn(c)
@@ -147,7 +172,7 @@ export class PartService {
     let sessionID = await this.reusable(notes, root)
     const fresh = !sessionID
     if (!sessionID) {
-      const created = await this.opts.sessions.create({ parentID: root, title: `Part ${mpn ?? c.refDes}: datasheet questions`, agent: PART_AGENT, model: await this.callerModel(ctx) })
+      const created = await sessions.create({ parentID: root, title: `Part ${mpn ?? c.refDes}: datasheet questions`, agent: PART_AGENT, model: await this.callerModel(ctx) })
       sessionID = created.id
       if (!sessionID) return `Could not start the odb-part agent: ${created.error ?? "no session id"}`
     }
@@ -163,7 +188,7 @@ export class PartService {
     try {
       const text = fresh ? seedMessage(board, c, req.design.stem, question, ds.status, notes) : followUp(board, c, req.design.stem, question, ds.status)
       const model = await this.callerModel(ctx)
-      const prompt = this.opts.sessions.prompt({ sessionID, agent: PART_AGENT, model, text })
+      const prompt = sessions.prompt({ sessionID, agent: PART_AGENT, model, text })
 
       let timer: ReturnType<typeof setTimeout> | undefined
       const timeout = new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), this.opts.timeoutMs)))
@@ -177,7 +202,7 @@ export class PartService {
         const grace = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), this.opts.graceMs ?? 15_000))
         stop = (await Promise.race([prompt, grace])) === "late"
       }
-      if (stop) await this.opts.sessions.abort(sessionID)
+      if (stop) await sessions.abort(sessionID)
 
       if (run.answer) {
         notes.answers.push(run.answer)
@@ -285,7 +310,7 @@ export class PartService {
   private async rootSession(sessionID: string): Promise<string> {
     let id = sessionID
     for (let i = 0; i < 8; i++) {
-      const parent = await this.opts.sessions.parent(id)
+      const parent = await this.opts.sessions?.parent(id)
       if (!parent) return id
       id = parent
     }
@@ -296,7 +321,7 @@ export class PartService {
   private async reusable(notes: PartNotes, root: string): Promise<string | undefined> {
     const entry = notes.sessions[root]
     if (!entry) return undefined
-    const used = await this.opts.sessions.contextTokens(entry.id)
+    const used = await this.opts.sessions?.contextTokens(entry.id)
     if (used === undefined) return undefined
     return used > this.opts.contextBudget ? undefined : entry.id
   }
@@ -304,7 +329,7 @@ export class PartService {
   /** Model of the message that called the tool, so the agent runs on the caller's model unless partModel is set. */
   private async callerModel(ctx: AskRequest["ctx"]): Promise<ModelRef | undefined> {
     if (this.opts.model || !ctx.messageID) return undefined
-    return this.opts.sessions.messageModel(ctx.sessionID, ctx.messageID)
+    return this.opts.sessions?.messageModel(ctx.sessionID, ctx.messageID)
   }
 }
 

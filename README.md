@@ -126,8 +126,10 @@ claude mcp add odbplusplus -- bun ~/.local/share/opencode-odbplusplus/src/cli.ts
 bun src/cli.ts component --refdes U10 --designs-dir testdata --design jetson-orin-baseboard
 ```
 
-`odb_part_ask` and the property mapping agent need OpenCode's agent sessions and are not available
-there. See [docs/features/standalone.md](docs/features/standalone.md).
+Without OpenCode there are no plugin agents; the orchestrating harness runs board exploration, part
+questions and mapping repair with its own subagents. The skill in [skills/odbplusplus](skills/odbplusplus)
+tells it how (copy it to `~/.claude/skills/` for Claude Code). See
+[docs/features/standalone.md](docs/features/standalone.md).
 
 ## Tools
 

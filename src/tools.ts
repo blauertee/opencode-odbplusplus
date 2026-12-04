@@ -32,13 +32,20 @@ const designArg = z
   .optional()
   .describe("ODB++ archive: file name in the designs directory (extension optional) or a path. Optional when there is only one.")
 
-export function createTools(store: DesignStore, agent?: OpencodeAgentRunner, understanding?: UnderstandingService, part?: PartService) {
+export function createTools(
+  store: DesignStore,
+  agent?: OpencodeAgentRunner,
+  understanding?: UnderstandingService,
+  part?: PartService,
+  /** external: no agents of ours exist (standalone); the caller's own subagents may write understanding. */
+  opts: { external?: boolean } = {},
+) {
   /** Blocks with the user's part moves applied, when corrections are available. */
   const group = (board: BoardIndex) => understanding?.grouping(board) ?? groupBlocks(board)
   const titles = (design: string | undefined) => understanding?.titles(store.handle(design)) ?? new Map<string, string>()
   /** Write tools are for the explore agents only, whatever the permission setup. */
   const writer = (toolName: string, ctx: ToolContext) =>
-    WRITE_TOOLS[toolName].includes(ctx.agent)
+    opts.external || WRITE_TOOLS[toolName].includes(ctx.agent)
       ? undefined
       : `${toolName} is only available to ${WRITE_TOOLS[toolName].join(", ")}. To correct saved understanding, launch the odb-understanding-fix subagent.`
 
@@ -412,7 +419,7 @@ export function createTools(store: DesignStore, agent?: OpencodeAgentRunner, und
         design: designArg,
       },
       async execute(args, ctx) {
-        if (!part) return "The odb-part agent is not available in this setup (no OpenCode client)."
+        if (!part?.opts.sessions) return "The odb-part agent is not available in this setup (no OpenCode client)."
         if (ctx.agent === PART_AGENT) return "odb-part answers from the datasheet itself; it does not call odb_part_ask."
         return withBoard(
           args.design,
@@ -448,6 +455,7 @@ export function createTools(store: DesignStore, agent?: OpencodeAgentRunner, und
         const h = store.handle(args.design)
         if (args.action === "reset") store.mapping.reset(h, !!args.conventions)
         if (args.action === "repair") {
+          if (opts.external) return "No mapping agent runs here. Repair the mapping with odb_mapping_profile, odb_mapping_values and odb_mapping_submit."
           if (!store.mapping.opts.agent) return "The mapping agent is not available in this setup (mappingAgent is off or there is no OpenCode client)."
           await store.mapping.repair(h, ctx.sessionID)
         }
@@ -570,7 +578,7 @@ export function createTools(store: DesignStore, agent?: OpencodeAgentRunner, und
   }
 }
 
-function notFound(names: Iterable<string>, wanted: string, kind: string): string {
+export function notFound(names: Iterable<string>, wanted: string, kind: string): string {
   const w = wanted.toUpperCase()
   const prefix = w.replace(/\d+$/, "")
   const close = [...names].filter((n) => n.toUpperCase().startsWith(prefix)).sort(naturalCompare).slice(0, 20)

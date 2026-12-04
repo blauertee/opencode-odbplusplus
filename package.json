@@ -12,6 +12,7 @@
   },
   "files": [
     "src",
+    "skills",
     "native/odbpp.cpp",
     "native/CMakeLists.txt",
     "native/build.sh",

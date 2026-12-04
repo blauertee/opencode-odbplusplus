@@ -46,7 +46,7 @@ describe("standalone tool set", () => {
 
   test("mapping repair says there is no agent", async () => {
     const r = await createStandalone(root, { designsDir: "testdata", design: "jetson-orin-baseboard" }).call("odb_mapping", { action: "repair" })
-    expect(r.text).toContain("not available")
+    expect(r.text).toContain("odb_mapping_submit")
   })
 })
 
@@ -127,4 +127,83 @@ describe.skipIf(!built)("end to end via libodbpp", () => {
     expect(byId[2].result.content[0].text).toContain("U17")
     expect(byId[3].result.content[0].text.length).toBeGreaterThan(200)
   }, 120_000)
+
+  test("an orchestrator's subagents can do the plugin agents' work over MCP", async () => {
+    const tmp = require("node:fs").mkdtempSync(join(require("node:os").tmpdir(), "odb-standalone-"))
+    const proc = Bun.spawn(["bun", cli, "mcp"], { env: { ...env, ODB_CACHE_DIR: tmp }, stdin: "pipe", stdout: "pipe", stderr: "ignore" })
+    let id = 0
+    const calls: [string, object][] = [
+      // mapping repair on the Altium board (no values, no test points before)
+      ["odb_mapping_profile", { design: "altium.pixhawk-fmuv3", section: "gaps" }],
+      ["odb_mapping_submit", {
+        design: "altium.pixhawk-fmuv3",
+        rules: [
+          { kind: "partNameAs", field: "value", scope: { refdesPrefixes: ["R", "C"] }, confidence: "high", evidence: { note: "part names are values" } },
+          { kind: "classify", feature: "testPoint", value: true, match: { part: ["PAD.04"] }, confidence: "high", evidence: { note: "single pads" } },
+        ],
+        unresolved: [{ target: "datasheet", reason: "absent-in-export", detail: "no datasheet property" }],
+        summary: "Values for passives, test points from PAD.04.",
+      }],
+      ["odb_testpoints", { design: "altium.pixhawk-fmuv3" }],
+      // block exploration and a correction on the KiCad board
+      ["odb_explore_submit_block", { design: "jetson-orin-baseboard", block: "USB_Debug,_DP", title: "USB debug and DisplayPort", function: "FTDI USB debug port and a USB-C DP alt mode mux.", keyParts: [{ refdes: "U10", role: "USB-C DP alt mode redriver" }], interfaces: [], rails: ["+3V3"], confidence: "medium", evidence: ["odb_block"] }],
+      ["odb_understanding", { design: "jetson-orin-baseboard", block: "USB_Debug,_DP" }],
+      // part question saved in the notes
+      ["odb_part_answer", { design: "jetson-orin-baseboard", refdes: "U10", question: "What does U10 do?", answer: "USB-C DP alt mode redriver.", source: "board", confidence: "medium" }],
+      ["odb_part_context", { design: "jetson-orin-baseboard", refdes: "U10" }],
+    ]
+    proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } }) + "\n")
+    // One after another, like a subagent working through its steps.
+    const out = proc.stdout.getReader()
+    let buf = ""
+    const next = async () => {
+      while (!buf.includes("\n")) buf += new TextDecoder().decode((await out.read()).value)
+      const i = buf.indexOf("\n")
+      const line = buf.slice(0, i)
+      buf = buf.slice(i + 1)
+      return JSON.parse(line)
+    }
+    await next()
+    const results: Record<string, string> = {}
+    for (const [name, args] of calls) {
+      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }) + "\n")
+      const r = await next()
+      results[name] = r.result.content[0].text
+    }
+    proc.stdin.end()
+    expect(results.odb_mapping_profile).toContain("testPoint")
+    expect(results.odb_mapping_submit).toContain("Accepted 2 rules, rejected 0")
+    expect(results.odb_testpoints).toContain("FMU-SWCLK")
+    expect(results.odb_explore_submit_block).not.toContain("only available")
+    expect(results.odb_understanding).toContain("USB debug and DisplayPort")
+    expect(results.odb_part_answer).toContain("Saved")
+    expect(results.odb_part_context).toContain("USB-C DP alt mode redriver")
+  }, 120_000)
+})
+
+describe("skills/odbplusplus", () => {
+  const dir = join(root, "skills", "odbplusplus")
+  const files = ["SKILL.md", ...require("node:fs").readdirSync(join(dir, "references")).map((f: string) => join("references", f))]
+  const names = new Set(createStandalone(root).tools.map((t) => t.name))
+
+  test("names only tools the MCP server has", () => {
+    for (const f of files) {
+      const text: string = require("node:fs").readFileSync(join(dir, f), "utf8")
+      const unknown = [...new Set(text.match(/\bodb_[a-z_]*[a-z](?![a-z_*])/g) ?? [])].filter((n) => !names.has(n) && n !== "odb_part_ask")
+      expect({ file: f, unknown }).toEqual({ file: f, unknown: [] })
+    }
+  })
+
+  test("links point to existing files and the frontmatter has name and description", () => {
+    const skill: string = require("node:fs").readFileSync(join(dir, "SKILL.md"), "utf8")
+    expect(skill).toMatch(/^---\nname: odbplusplus\ndescription: .+\n---\n/)
+    for (const [, link] of skill.matchAll(/\]\((references\/[^)]+)\)/g)) expect(existsSync(join(dir, link))).toBe(true)
+  })
+
+  test("the mapping brief carries the plugin's odb-mapper prompt", async () => {
+    const { MAPPER_SYSTEM_PROMPT } = await import("../src/mapping/prompt.ts")
+    const brief: string = require("node:fs").readFileSync(join(dir, "references", "mapping.md"), "utf8")
+    const targets = MAPPER_SYSTEM_PROMPT.slice(MAPPER_SYSTEM_PROMPT.indexOf("## Targets"))
+    expect(brief).toContain(targets)
+  })
 })
