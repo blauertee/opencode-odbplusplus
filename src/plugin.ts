@@ -44,7 +44,7 @@ import { v1Sessions, type Sessions, type V1Client } from "./host.ts"
  *   partTimeoutMs                        max time for one odb_part_ask (300000)
  *   partContextTokens                    a part session bigger than this starts over from its notes (60000)
  */
-export function createPlugin(directory: string, options: Record<string, unknown>, sessions: Sessions) {
+export function createPlugin(directory: string, options: Record<string, unknown>, sessions?: Sessions) {
   const opt = (key: string, env?: string) => (options[key] as string | undefined) ?? (env ? process.env[env] : undefined)
   const num = (key: string, fallback: number) => Number(options[key] ?? fallback)
   const path = (p: string) => (isAbsolute(p) ? p : join(directory, p))
@@ -53,12 +53,14 @@ export function createPlugin(directory: string, options: Record<string, unknown>
   const mappingDir = opt("mappingDir", "ODB_MAPPING_DIR")
   const model = opt("mappingModel", "ODB_MAPPING_MODEL")
 
-  const agent = new OpencodeAgentRunner(sessions, { timeoutMs: num("mappingTimeoutMs", 180_000) })
+  // Without a host (the standalone MCP server and CLI, src/standalone.ts) no agent of ours runs: the
+  // caller's own subagents do that work through the standalone tools (skills/odbplusplus).
+  const agent = sessions ? new OpencodeAgentRunner(sessions, { timeoutMs: num("mappingTimeoutMs", 180_000) }) : undefined
   const mapping = new MappingService({
     cache: new MappingCache(undefined, mappingDir ? path(mappingDir) : undefined),
     designsDir,
     agent,
-    mode: opt("mappingAgent", "ODB_MAPPING_AGENT") === "off" ? "off" : "auto",
+    mode: !agent || opt("mappingAgent", "ODB_MAPPING_AGENT") === "off" ? "off" : "auto",
     waitMs: num("mappingWaitMs", 60_000),
     datasheetText: opt("mpnLookup", "ODB_MPN_LOOKUP") === "datasheet" ? datasheetText : undefined,
   })
@@ -95,7 +97,8 @@ export function createPlugin(directory: string, options: Record<string, unknown>
     fixModel: opt("fixModel"),
     maxSubagents: num("exploreMaxSubagents", 12),
   }
-  return { tools: createTools(store, agent, understanding, part), model, exploreOptions, partModel, partWeb }
+  const tools = createTools(store, agent, understanding, part, { external: !sessions })
+  return { tools, store, understanding, part, model, exploreOptions, partModel, partWeb }
 }
 
 /** OpenCode 1.x: a function that gets the SDK client and returns hooks. */

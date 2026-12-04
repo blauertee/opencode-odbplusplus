@@ -24,3 +24,10 @@ export function tool<Args extends z.ZodRawShape>(input: ToolDefinition<Args>): T
   return input
 }
 tool.schema = z
+
+/** A tool's arguments as one zod object and as JSON Schema (without `$schema`), for hosts that take JSON Schema. */
+export function inputSchema(args: z.ZodRawShape) {
+  const schema = z.object(args)
+  const { $schema: _, ...json } = z.toJSONSchema(schema) as Record<string, unknown>
+  return { schema, json }
+}

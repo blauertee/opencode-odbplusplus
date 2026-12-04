@@ -6,6 +6,8 @@ OpenCode plugin that makes PCB designs in ODB++ format (exported from KiCad, Alt
 queryable through tool calls: a component's connections, everything on a net, signal chains
 between two components, search, datasheet chapters. Parsing is done by the C++ library
 [OdbDesign](https://github.com/nam20485/OdbDesign), directly inside the OpenCode process via `bun:ffi`.
+The same tools also run as a standalone MCP server and CLI for other agent harnesses
+([below](#without-opencode-mcp-server-cli)).
 
 Plan and background: [docs/PLAN.md](docs/PLAN.md).
 Exporting from Altium Designer so the plugin gets value, MPN and datasheet: [docs/altium-export.md](docs/altium-export.md).
@@ -113,6 +115,21 @@ Configuration via environment variables:
 | `ODB_PART_DIR` | in the cache | where per-part notes (datasheet, earlier answers) are stored |
 
 `odb_datasheet` and `odb_part_ask` need `pdftotext` (package `poppler-utils`).
+
+## Without OpenCode (MCP server, CLI)
+
+The same tools run as an MCP server on stdio for other agent harnesses, or from the command line
+(needs the same native build):
+
+```bash
+claude mcp add odbplusplus -- bun ~/.local/share/opencode-odbplusplus/src/cli.ts mcp --designs-dir /path/to/designs
+bun src/cli.ts component --refdes U10 --designs-dir testdata --design jetson-orin-baseboard
+```
+
+Without OpenCode there are no plugin agents; the orchestrating harness runs board exploration, part
+questions and mapping repair with its own subagents. The skill in [skills/odbplusplus](skills/odbplusplus)
+tells it how (copy it to `~/.claude/skills/` for Claude Code). See
+[docs/features/standalone.md](docs/features/standalone.md).
 
 ## Tools
 

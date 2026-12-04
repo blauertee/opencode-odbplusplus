@@ -8,7 +8,7 @@
 // translated here rather than written twice.
 
 import type { Plugin } from "@opencode/plugin"
-import { tool } from "./tool.ts"
+import { inputSchema, tool } from "./tool.ts"
 import { AGENT_NAME, AGENT_TOOLS, agentConfig } from "./mapping/agent.ts"
 import { exploreAgentConfigs, WRITE_TOOLS } from "./explore/agents.ts"
 import { PART_AGENT, PART_TOOLS, partAgentConfig } from "./part/agent.ts"
@@ -128,8 +128,7 @@ interface V1Tool {
 /** A 1.x tool as a 2.x tool: JSON Schema input from the zod args, the 1.x context rebuilt from the 2.x one. */
 export function toV2Tool(name: string, def: V1Tool) {
   const z = tool.schema
-  const schema = z.object(def.args)
-  const { $schema: _, ...input } = z.toJSONSchema(schema) as Record<string, unknown>
+  const { schema, json: input } = inputSchema(def.args)
   return {
     name,
     description: def.description,
